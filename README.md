@@ -1,7 +1,7 @@
 ## Project structure
 
 ```text
-ES_Q_LastFM/
+
 ├── method/              # SerialExact, ParallelExact, GeneralSelect
 ├── baselines/           # PATH_G, PSTAR_G, Prob, Rand
 ├── datasets/

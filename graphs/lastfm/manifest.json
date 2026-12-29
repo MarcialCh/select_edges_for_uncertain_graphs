@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "path_base": "datasets",
+  "graphs": {
+    "lastfm": {
+      "path": "graphs/lastfm/lastfM.txt",
+      "kind": "reciprocal_text",
+      "family": "lastfm",
+      "support_id": "lastfm"
+    }
+  },
+  "query_sets": {
+    "single_paths": {
+      "path": "queries/single_paths",
+      "records": "paths.jsonl"
+    },
+    "parallel_distinct_lengths": {
+      "path": "queries/parallel_distinct_lengths",
+      "records": "queries.jsonl"
+    },
+    "general": {
+      "path": "queries/general",
+      "records": "queries.tsv"
+    }
+  }
+}

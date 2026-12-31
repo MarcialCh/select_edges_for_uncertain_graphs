@@ -33,6 +33,9 @@ from util.util import (
     validate_probabilities,
 )
 
+PSTAR_POOL = 128
+POOL_HELP = "PSTAR_G candidate limit (default %(default)s), raised to the budget if needed"
+
 
 def _scaled_entropy(log_remaining: float) -> float:
     """Compute h₂(q)/q up to a common factor of 1/log(2), with q = exp(log_remaining)."""
@@ -447,7 +450,7 @@ def pstar_g_on_parallel_graph(
     task="shortest-path",
     samples=512,
     seed=0,
-    pool=128,
+    pool=PSTAR_POOL,
     scoring="mc",
     ibs_trials=128,
     ibs_cap=None,
@@ -490,7 +493,7 @@ def pstar_g(
     full_graph: bool = False,
     samples: int = 2048,
     seed: int = 0,
-    pool: int = 128,
+    pool: int = PSTAR_POOL,
     scoring="mc",
     ibs_trials=128,
     ibs_cap=None,
@@ -633,7 +636,7 @@ def main() -> None:
     parser.add_argument("--samples", type=int, default=1000, help="Prior worlds for Monte Carlo scoring")
     parser.add_argument("--seed", type=int, default=0, help="Monte Carlo seed")
     parser.add_argument(
-        "--pool", type=int, default=128, help="Candidate cap, raised to the budget if needed"
+        "--pool", type=int, default=PSTAR_POOL, help=POOL_HELP
     )
     parser.add_argument(
         "--scoring", choices=("mc", "plugin", "ibs"), default="mc", help="Candidate scoring (default: mc)"

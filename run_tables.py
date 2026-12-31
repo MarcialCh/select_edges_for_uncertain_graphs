@@ -13,7 +13,7 @@ from time import perf_counter_ns
 
 import numpy as np
 
-from baselines.PSTAR_G import _sampled_graph
+from baselines.PSTAR_G import POOL_HELP, PSTAR_POOL, _sampled_graph
 from method.general_select import _EntropyScorer, _prepare_selection, _select_from_prepared
 from scripts.conditional_ibs import derive_seed, score_sets
 from util.util import DATASET_DIR, load_catalog_graph
@@ -21,7 +21,6 @@ from util.util import DATASET_DIR, load_catalog_graph
 TASKS = ("shortest-path", "reachability")
 CATEGORIES = ("hop2", "hop4", "hop6", "other")
 BUDGETS = tuple(range(4, 17, 2))
-PSTAR_POOL = 128
 
 
 def read_tsv(path):
@@ -64,8 +63,8 @@ def select(row, task, budgets, pstar_pool=PSTAR_POOL):
         representatives=20,
         seed=selection_seed,
         k_s=4,
-        singleton_pool="certificate",
-        general_policy="legacy",
+        singleton_pool="all",
+        general_policy="per-edge",
         mc_seed=selection_seed,
     )
     limits = dict(k_s=4, k_c=4, k_p=4, scoring="mc", prune=True)
@@ -192,8 +191,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("results/tables"))
     parser.add_argument("--workers", type=int, default=1, help="Parallel CIBS workers, after selection")
-    parser.add_argument("--pstar-pool", type=int, default=PSTAR_POOL,
-                        help="PSTAR_G candidate cap, raised to the budget if needed (default 128, paper 12)")
+    parser.add_argument("--pstar-pool", type=int, default=PSTAR_POOL, help=POOL_HELP)
     parser.add_argument("--details", action="store_true", help="Also save per-query measurements")
     parser.add_argument("--quick", action="store_true", help="Print selected edges at budget 4 without CIBS")
     args = parser.parse_args()

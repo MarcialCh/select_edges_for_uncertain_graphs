@@ -94,7 +94,7 @@ def selectors(graph, branches, seed, task, diagnostics):
         methods = {
             "ParallelExact": lambda b: parallel(b, "exact"),
             "PSTAR_G": lambda b: pstar_g_on_parallel_graph(
-                graph, branches, b, task=task, samples=512, pool=128, seed=seed, scoring="plugin"
+                graph, branches, b, task=task, samples=512, seed=seed, scoring="plugin"
             ),
         }
         if task == "reachability":

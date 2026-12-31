@@ -8,9 +8,10 @@ from pathlib import Path
 
 import numpy as np
 
-from method.general_select import general_select
+from method.general_select import _prepare_selection, general_select
 from method.parallel_exact import parallel_exact
 from method.serial_exact import serial_exact
+from util.util import build_array_graph, grouped_categorical_entropy
 
 
 DATA = Path(__file__).resolve().parent / "datasets"
@@ -30,6 +31,25 @@ def posterior_entropy(states, weights, answers, pair):
 
 
 class LastFMExamples(unittest.TestCase):
+    def test_singleton_ranking(self):
+        graph = build_array_graph(
+            6, [0, 0, 1, 3, 4], [1, 2, 2, 4, 5], [0.8, 0.35, 0.9, 0.6, 1.0], [1] * 5, True
+        )
+        for task in TASKS:
+            with self.subTest(task=task):
+                prepared = _prepare_selection(
+                    graph, 0, 2, task=task, max_hops=None, allowed=None,
+                    weight_mode="distance-stratified", samples=1000, representatives=20, seed=42,
+                )
+                states = graph.states_for_edges(prepared.seeds, range(4))
+                scores = [
+                    grouped_categorical_entropy(column, prepared.label_ids, prepared.world_weights)
+                    for column in states.T
+                ]
+                self.assertNotIn(3, prepared.edge_log_weights)
+                self.assertEqual(prepared.ranking.tolist(), sorted(range(4), key=scores.__getitem__))
+                self.assertEqual(prepared.general_policy, "per-edge")
+
     def test_chain(self):
         path_id = "nodes_010_path_01"
         with (QUERIES / "single_paths/paths.jsonl").open(encoding="utf-8") as file:

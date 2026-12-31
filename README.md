@@ -3,7 +3,6 @@
 ```text
 
 ├── method/              # SerialExact, ParallelExact, GeneralSelect
-├── baselines/           # PATH_G, PSTAR_G, Prob, Rand
 ├── datasets/
 │   ├── graphs/lastfm/
 │   └── queries/         # Single paths, parallel paths, full-graph pairs

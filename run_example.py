@@ -1,4 +1,4 @@
-"""Run the LastFM examples or the full paper experiments."""
+"""Run the LastFM examples at one budget or all supplied budgets."""
 import argparse
 import subprocess
 import sys

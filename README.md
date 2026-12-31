@@ -18,6 +18,7 @@
 ## Run with Python 3.11
 
 ```sh
+unzip graphs/queries.zip
 python -m pip install -r requirements.txt
 python run_example.py
 python run_example.py --full --workers 4

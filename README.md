@@ -3,6 +3,7 @@
 ```text
 
 ├── method/              # SerialExact, ParallelExact, GeneralSelect
+├── baselines/           # PATH_G, PSTAR_G, Prob, Rand
 ├── datasets/
 │   ├── graphs/lastfm/
 │   └── queries/         # Single paths, parallel paths, full-graph pairs
@@ -18,7 +19,6 @@
 ## Run with Python 3.11
 
 ```sh
-unzip graphs/queries.zip
 python -m pip install -r requirements.txt
 python run_example.py
 python run_example.py --full --workers 4

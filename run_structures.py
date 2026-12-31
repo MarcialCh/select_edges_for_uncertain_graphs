@@ -1,4 +1,4 @@
-"""Recompute the LastFM series and parallel comparisons in Figures 5–12."""
+"""Compare edge selection methods on LastFM single-path and parallel-path examples."""
 
 import argparse
 from collections import defaultdict
@@ -185,8 +185,8 @@ def write_tsv(path, rows):
 def run(quick, output):
     budgets = (3,) if quick else BUDGETS
     cases = list(read_cases(quick))
-    if not quick and [sum(c[0] == s for c in cases) for s in ("chain", "parallel")] != [100, 54]:
-        raise ValueError("Expected 100 LastFM chains and 54 distinct-length parallel queries.")
+    if {case[0] for case in cases} != {"chain", "parallel"}:
+        raise ValueError("Expected both single-path and parallel-path LastFM queries.")
     chain_rng = random.Random(20261201)
     rows = []
     for case in cases:
@@ -199,7 +199,7 @@ def run(quick, output):
                 rows.extend(measure(case, task, budgets, random.Random(case[-1])))
     if quick:
         for row in rows:
-            if row["method"] in ("SerialExact", "ParallelExact"):
+            if row["method"] in ("SerialExact", "ParallelExact", "PSTAR_G"):
                 print(row["query_id"], row["task"], row["method"], row["selected_local_ids"])
         return
     by_count = [r for r in rows if r["structure"] == "parallel" and r["budget"] == 16]

@@ -1,4 +1,4 @@
-"""Recompute the LastFM columns of Tables 1 and 2 from the graph and endpoint list."""
+"""Compare GeneralSelect and PSTAR_G on the supplied LastFM endpoint pairs."""
 import argparse
 import csv
 import hashlib
@@ -21,6 +21,7 @@ from util.util import DATASET_DIR, load_catalog_graph
 TASKS = ("shortest-path", "reachability")
 CATEGORIES = ("hop2", "hop4", "hop6", "other")
 BUDGETS = tuple(range(4, 17, 2))
+PSTAR_POOL = 128
 
 
 def read_tsv(path):
@@ -47,7 +48,7 @@ def graph_and_ids():
     return graph, inverse
 
 
-def select(row, task, budgets):
+def select(row, task, budgets, pstar_pool=PSTAR_POOL):
     graph, inverse = graph_and_ids()
     s, t = int(row["source"]), int(row["target"])
     selection_seed = seed_for(20261204, "lastfm", s, t, task, "selection")
@@ -71,7 +72,7 @@ def select(row, task, budgets):
     order_rng = random.Random(seed_for(selection_seed, row["query_id"], task, "runtime-v1"))
 
     def pstar(budget):
-        return _sampled_graph(graph, s, t, budget, 1000, selection_seed, 12, task=task, scoring="mc")
+        return _sampled_graph(graph, s, t, budget, 1000, selection_seed, pstar_pool, task=task, scoring="mc")
 
     # Warm up both selection paths before recording any durations.
     warm = _prepare_selection(graph, s, t, **options)
@@ -176,42 +177,52 @@ def summarize(records):
     return summary
 
 
-def write_summary(records, output):
+def write_summary(records, output, pstar_pool):
     rows = summarize(records)
     for row in rows:
+        row["pstar_pool"] = pstar_pool
         ratio = row["ig_ratio"]
         row["displayed_ig"] = f"{ratio:.2f}" if ratio is not None else ""
     output.mkdir(parents=True, exist_ok=True)
     write_tsv(output / "comparison.tsv", rows)
-    print(f"Saved the LastFM columns of Tables 1 and 2 in {output / 'comparison.tsv'}.")
+    print(f"Saved the LastFM sample comparison in {output / 'comparison.tsv'}.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("results/tables"))
     parser.add_argument("--workers", type=int, default=1, help="Parallel CIBS workers, after selection")
-    parser.add_argument("--quick", action="store_true", help="Run only the first pair at budget 4")
+    parser.add_argument("--pstar-pool", type=int, default=PSTAR_POOL,
+                        help="PSTAR_G candidate cap, raised to the budget if needed (default 128, paper 12)")
+    parser.add_argument("--details", action="store_true", help="Also save per-query measurements")
+    parser.add_argument("--quick", action="store_true", help="Print selected edges at budget 4 without CIBS")
     args = parser.parse_args()
     if args.workers < 1:
         parser.error("--workers must be positive")
+    if args.pstar_pool < 1:
+        parser.error("--pstar-pool must be positive")
     if not args.quick and args.output.exists() and (not args.output.is_dir() or any(args.output.iterdir())):
         parser.error(f"Choose an empty output directory. {args.output} already contains files.")
     queries = read_tsv(DATASET_DIR / "queries/general/queries.tsv")
     if (
-        len(queries) != 48
-        or len({q["query_id"] for q in queries}) != 48
-        or any(q["dataset"] != "lastfm" for q in queries)
+        not queries
+        or len({q["query_id"] for q in queries}) != len(queries)
+        or any(q["dataset"] != "lastfm" or q["category"] not in CATEGORIES for q in queries)
     ):
-        parser.error("Expected the 48 distinct LastFM queries")
+        parser.error("Expected distinct LastFM queries with valid categories")
     budgets = (4,) if args.quick else BUDGETS
-    if args.quick:
-        queries = queries[:1]
     jobs = []
     for i, query in enumerate(queries, 1):
         for task in TASKS:
-            jobs.append(select(query, task, budgets))
+            jobs.append(select(query, task, budgets, args.pstar_pool))
         if i % 8 == 0 or i == len(queries):
             print(f"Selected edges for {i}/{len(queries)} pairs", flush=True)
+    if args.quick:
+        for rows, _ in jobs:
+            for row in rows:
+                print(row["query_id"], row["task"], "GeneralSelect", row["general_ids"])
+                print(row["query_id"], row["task"], "PSTAR_G", row["pstar_ids"])
+        return
     records = []
     # Each batch regenerates the same outer worlds for a task. Splitting sets
     # lets workers share long CIBS waits without changing the paired draws.
@@ -229,12 +240,9 @@ def main():
             records.extend(aggregate(rows, values))
             if i % 8 == 0 or i == len(jobs):
                 print(f"Evaluated {i}/{len(jobs)} query-task pairs", flush=True)
-    if args.quick:
-        for row in records:
-            print(row["query_id"], row["task"], "GeneralSelect", row["general_ids"])
-            print(row["query_id"], row["task"], "PSTAR_G", row["pstar_ids"])
-    else:
-        write_summary(records, args.output)
+    write_summary(records, args.output, args.pstar_pool)
+    if args.details:
+        write_tsv(args.output / "measurements.tsv", records)
 
 
 if __name__ == "__main__":

@@ -36,7 +36,8 @@ from scripts.conditional_ibs import derive_seed, score_sets
 
 SCORING = ("mc", "plugin", "ibs")
 SINGLETON_POOLS = ("all", "certificate")
-GENERAL_POLICIES = ("legacy", "entropy")
+DEFAULT_POLICY = "per-edge"
+GENERAL_POLICIES = (DEFAULT_POLICY, "entropy")
 WEIGHT_MODES = ("distance-stratified", "exact-probability")
 ABSENT_WITNESS_LIMIT = 64
 
@@ -44,15 +45,11 @@ ABSENT_WITNESS_LIMIT = 64
 def resolve_policy(general_policy=None, singleton_pool=None):
     """Resolve the scoring policy and singleton pool."""
     if general_policy is None:
-        general_policy = "entropy" if singleton_pool == "all" else "legacy"
+        general_policy = DEFAULT_POLICY
     if singleton_pool is None:
-        singleton_pool = "certificate" if general_policy == "legacy" else "all"
+        singleton_pool = "all"
     if general_policy not in GENERAL_POLICIES or singleton_pool not in SINGLETON_POOLS:
         raise ValueError("Invalid GeneralSelect policy or singleton pool")
-    if general_policy == "legacy" and singleton_pool != "certificate":
-        raise ValueError(
-            "Original GeneralSelect uses only certificate edges. Use --general-policy entropy for all edges."
-        )
     return general_policy, singleton_pool
 
 
@@ -60,12 +57,12 @@ def add_policy_options(parser):
     parser.add_argument(
         "--general-policy",
         choices=GENERAL_POLICIES,
-        help="GeneralSelect: legacy gain per edge (default) or entropy reduction per bundle",
+        help="Score bundles by gain per edge (default) or total entropy reduction",
     )
     parser.add_argument(
         "--singleton-pool",
         choices=SINGLETON_POOLS,
-        help="Default: certificate in legacy mode, all in entropy mode. Explicit all implies entropy.",
+        help="Rank all eligible edges (default) or only certificate edges by initial posterior entropy",
     )
 
 
@@ -158,13 +155,12 @@ def _certificate_weights(
     representatives,
     absent_limit=ABSENT_WITNESS_LIMIT,
     witness_cache=None,
-    general_policy="legacy",
+    general_policy=DEFAULT_POLICY,
 ):
     """Stratify by distance for both tasks under the default policy."""
     weights = {}
-    legacy = general_policy == "legacy"
-    certificates = world_certificates if legacy else _complete_world_certificates
-    strata = distances if legacy else query_labels(distances, task, max_hops)
+    certificates = _complete_world_certificates if general_policy == "entropy" else world_certificates
+    strata = query_labels(distances, task, max_hops) if general_policy == "entropy" else distances
     for row, log_mass in _representative_worlds(strata, representatives):
         records = certificates(
             graph,
@@ -474,7 +470,7 @@ class _EntropyScorer:
 
 
 def _choose_bundle(
-    graph, seeds, selected, candidates, labels, weights, *, scorer=None, general_policy="legacy", stats=None
+    graph, seeds, selected, candidates, labels, weights, *, scorer=None, general_policy=DEFAULT_POLICY, stats=None
 ):
     """Score the remaining bundles using the current observation partition."""
     if scorer is None:
@@ -539,7 +535,7 @@ class _PreparedSelection(NamedTuple):
     task: str = "shortest-path"
     max_hops: int | None = None
     seed: int = 0
-    general_policy: str = "legacy"
+    general_policy: str = DEFAULT_POLICY
     mc_seed: int | None = None
 
 
@@ -555,12 +551,12 @@ def _prepare_selection(
     samples,
     representatives,
     seed,
-    k_s=16,
+    k_s=4,
     singleton_pool=None,
     general_policy=None,
     mc_seed=None,
 ):
-    """Cache representative certificates, their edge weights and ranking once."""
+    """Compute the initial singleton ranking and representative certificates once."""
     if type(k_s) is not int or k_s < 0:
         raise ValueError("k_s must be a nonnegative integer.")
     general_policy, singleton_pool = resolve_policy(general_policy, singleton_pool)
@@ -571,7 +567,7 @@ def _prepare_selection(
         return None
 
     if mc_seed is None:
-        mc_seed = seed if general_policy == "legacy" else derive_seed(seed, "general", "screen")
+        mc_seed = derive_seed(seed, "general", "screen") if general_policy == "entropy" else seed
     rng = np.random.default_rng(mc_seed)
     seeds = rng.integers(0, np.iinfo(np.uint64).max, size=samples, dtype=np.uint64)
     distances = graph.sample_distances(source, target, seeds)
@@ -594,12 +590,11 @@ def _prepare_selection(
     )
     edge_log_weights = _edge_log_importance(certificate_weights)
 
-    if general_policy == "entropy" and k_s:
-        ranking = _entropy_ranking(graph, seeds, singleton_pool, allowed, edge_log_weights, label_ids)
-    else:
-        ranking = np.asarray(
-            sorted(edge_log_weights, key=lambda e: (-edge_log_weights[e], e)), dtype=np.int64
-        )
+    singleton_ids = edge_log_weights.keys() if singleton_pool == "certificate" else allowed
+    ranking = (
+        _entropy_ranking(graph, seeds, singleton_ids, label_ids)
+        if k_s else np.empty(0, dtype=np.int64)
+    )
     return _PreparedSelection(
         seeds,
         label_ids,
@@ -666,8 +661,6 @@ def _select_from_prepared(
     importance = prepared.edge_log_weights
     if importance is None:
         importance = _edge_log_importance(certificate_weights)
-        ranking = sorted(ranking, key=lambda e: (-importance.get(e, -math.inf), e))
-    budget = min(budget, len(ranking))
     scorer = prepared.entropy_scorer
     if scorer is None:
         scorer = _EntropyScorer(graph, prepared.seeds, prepared.label_ids, prepared.world_weights)
@@ -800,9 +793,9 @@ def general_select_on_graph(
     weight_mode: str = "distance-stratified",
     samples: int = 1000,
     representatives: int | None = None,
-    k_s: int = 16,
-    k_c: int = 16,
-    k_p: int = 16,
+    k_s: int = 4,
+    k_c: int = 4,
+    k_p: int = 4,
     seed: int = 0,
     scoring="mc",
     ibs_trials=128,
@@ -869,9 +862,9 @@ def general_select(
     weight_mode: str = "distance-stratified",
     samples: int = 1000,
     representatives: int | None = None,
-    k_s: int = 16,
-    k_c: int = 16,
-    k_p: int = 16,
+    k_s: int = 4,
+    k_c: int = 4,
+    k_p: int = 4,
     seed: int = 0,
     scoring="mc",
     ibs_trials=128,
@@ -1063,11 +1056,10 @@ def _singleton_entropies(seeds, probabilities, edges, labels, totals):
     return values
 
 
-def _entropy_ranking(graph, seeds, singleton_pool, allowed, edge_log_weights, label_ids):
+def _entropy_ranking(graph, seeds, allowed, label_ids):
+    """Rank eligible singletons by increasing initial H(Q | X_e), breaking ties by edge ID."""
     totals = np.bincount(label_ids)
-    if singleton_pool == "certificate":
-        edges = np.asarray(sorted(edge_log_weights), dtype=np.int64)
-    elif allowed is not None:
+    if allowed is not None:
         edges = np.asarray(
             sorted(e for e in allowed if 0 < graph.p[e] < 1 and graph.source[e] != graph.target[e]),
             dtype=np.int64,
@@ -1104,7 +1096,7 @@ def _choose_ibs_bundle(graph, prepared, selected, retained, step, ibs_trials, ib
         raise ValueError("IBS requires a preparation with query endpoints")
 
     proposals = [selected.union(c) for c in retained]
-    if prepared.general_policy == "legacy":
+    if prepared.general_policy != "entropy":
         proposals.insert(0, selected.copy())
     result = score_sets(
         graph,
@@ -1122,7 +1114,7 @@ def _choose_ibs_bundle(graph, prepared, selected, retained, step, ibs_trials, ib
         stats["conditional_trials"] += ibs_trials * len(proposals)
         stats["inner_calls"] += int(result.inner_calls.sum())
         stats["capped"] += int(result.capped.sum())
-    if prepared.general_policy == "legacy":
+    if prepared.general_policy != "entropy":
         return _best_per_edge(retained, result.entropies[0], result.entropies[1:], stats)
     return _best(retained, result.entropies, stats)
 
@@ -1134,7 +1126,7 @@ def main() -> None:
         "--weight-mode",
         choices=WEIGHT_MODES,
         default="distance-stratified",
-        help="Weight signed bundles and rank their edges by summed weight per edge",
+        help="Weight certificates and rank edges within oversized certificate bundles",
     )
     parser.add_argument("--samples", type=int, default=1000)
     parser.add_argument(
@@ -1144,7 +1136,7 @@ def main() -> None:
         "--k-s",
         type=int,
         default=4,
-        help="Singleton limit per round, ranked by certificate importance by default",
+        help="Keep up to this many unselected edges with the lowest initial posterior entropy",
     )
     parser.add_argument("--k-c", type=int, default=4, help="Candidate limit per certificate type")
     parser.add_argument("--k-p", type=int, default=4, help="Partial subset limit per oversized certificate")

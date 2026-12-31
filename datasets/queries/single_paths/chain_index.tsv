@@ -1,0 +1,2 @@
+dataset	family	requested_nodes	requested_hops	path_index	path_id	source	target	chain_graphs
+lastfm	lastfm	10	9	1	nodes_010_path_01	743	2748	chains/lastfm/nodes_010_path_01.json

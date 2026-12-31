@@ -1,0 +1,5 @@
+dataset	query_id	source	target	category
+lastfm	lastfm_1382_1379	1382	1379	hop2
+lastfm	lastfm_1932_6640	1932	6640	hop4
+lastfm	lastfm_6744_161	6744	161	hop6
+lastfm	lastfm_2615_3498	2615	3498	other

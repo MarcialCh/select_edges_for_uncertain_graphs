@@ -16,6 +16,9 @@
 └── requirements.txt
 ```
 
+
+The **6 LastFM example queries** include 1 single-path query, 1 parallel-path query, and 4 full-graph queries. The full-graph set contains one 2-hop query, one 4-hop query, one 6-hop query, and one random query.
+
 ## Run with Python 3.11
 
 ```sh
